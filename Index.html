@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>交響樂團座位排法</title>
+<meta name="claude:search" content="交響樂團座位排法工具。設定半圓形的半圓排、橫排、每排位置與樂器與打擊樂器，右側即時顯示彩色方格俯視圖，可拖曳座位。樂團座位表、舞台配置圖。">
+<style>
+:root{--bg:#fff;--fg:#1d2329;--mute:#66707a;--line:#d9dee3;--stage:#f5f7f8;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#171b1f;--fg:#e8ebee;--mute:#9aa4ad;--line:#343c44;--stage:#1f252a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#171b1f;--fg:#e8ebee;--mute:#9aa4ad;--line:#343c44;--stage:#1f252a;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.6 system-ui,"PingFang TC","Microsoft JhengHei",sans-serif;display:flex;flex-wrap:wrap;align-items:flex-start}
+aside{flex:1 1 260px;max-width:350px;padding:16px;border-right:1px solid var(--line)}
+main{flex:999 1 520px;min-width:0;padding:16px}
+h1{font-size:19px;margin:0 0 12px}h2{font-size:14px;margin:20px 0 6px;border-bottom:1px solid var(--line)}
+label{display:flex;justify-content:space-between;align-items:center;margin:5px 0;gap:8px}
+input[type=number]{width:64px;padding:3px 6px;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:4px}
+button{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:3px 9px;cursor:pointer}
+button[aria-pressed=true]{border:2px solid var(--fg);font-weight:600}
+svg{width:100%;height:auto;background:var(--stage);border-radius:6px;user-select:none}
+.seat{cursor:grab;touch-action:none}
+.seat text{text-anchor:middle;dominant-baseline:central;pointer-events:none}
+#legend{display:flex;flex-wrap:wrap;gap:5px;margin-top:10px}
+#legend i{display:inline-block;width:11px;height:11px;margin-right:5px}
+p{color:var(--mute);margin:8px 0}
+.row{border:1px solid var(--line);border-radius:4px;padding:4px 8px;margin:6px 0}
+.row summary,#tot summary{cursor:pointer}
+details[data-i]>.picks{max-height:260px;overflow:auto}
+svg{touch-action:pan-x pan-y;-webkit-touch-callout:none}
+.pick{display:grid;grid-template-columns:auto 1fr auto 56px;gap:6px;align-items:center;font-size:13px}
+.pick input[type=number]{width:56px}
+#left{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);border-bottom:2px solid var(--fg);padding:6px 0;max-height:30vh;overflow:auto;font-size:13px}
+#world[transform] text{transform-box:fill-box;transform-origin:center;transform:rotate(180deg)}
+</style>
+</head>
+<body>
+<aside>
+<h1>交響樂團座位排法</h1>
+<button onclick="document.getElementById('hi').showModal()">使用說明</button>
+<h2>1. 全部人數</h2>
+<div id="tot"></div>
+<h2>2. 排數、位置與樂器</h2>
+<div id="left" role="status"></div>
+<p id="warn" role="alert"></p>
+<label>半圓排數<input id="na" type="number" min="0" max="8"></label>
+<div id="ac"></div>
+<label>橫排數（半圓後方）<input id="nl" type="number" min="0" max="4"></label>
+<div id="lc"></div>
+<p><button id="clear">清空座位，自己排</button> <button id="save">設為預設</button> <button id="reset">恢復預設排法</button> <button id="factory">回到舊圖排法</button></p>
+</aside>
+<main>
+<p><button id="flip" aria-pressed="false">翻轉 180°</button></p>
+<svg id="stage" aria-label="樂團座位俯視圖"></svg>
+<p><textarea id="note" rows="3" aria-label="註解" placeholder="在這裡輸入註解，會顯示在圖的左下角" style="width:100%;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:6px"></textarea></p>
+<p><b>對調</b>：快速點兩下一個座位（變成亮青色），再點另一個就交換。再點一次同一個可取消。<br>拖曳：座位沿著同一排移動；打擊樂器可在虛線框內任意移動，定音鼓整組一起移動。<br>縮放與旋轉打擊樂器：快速點兩下選取，左上角的 ✕ 可刪除，拖曳右上角的 ↻ 旋轉，再在畫面任何位置用兩指縮放（滑鼠可在樂器上用滾輪）。<br>換樂器：先點下方一種樂器，再點座位。再點一次該樂器可取消。</p>
+<div id="legend"></div>
+</main>
+<dialog id="hi" style="max-width:min(440px,92vw);max-height:85vh;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);padding:18px 20px">
+<h1 style="text-align:center">歡迎使用「交響樂團座位模擬器」</h1>
+<h2>排座位</h2>
+<ol>
+<li>在「全部人數」填各樂器的人數。</li>
+<li>設定半圓排數、橫排數和每排位置數。</li>
+<li>展開「這一排的樂器」勾選；想從頭排，先按「清空座位，自己排」。</li>
+</ol>
+<h2>座位圖操作</h2>
+<ul>
+<li>拖曳：座位沿同一排移動，打擊樂器在虛線框內自由移動並自動對齊。</li>
+<li>快速點兩下：選取。再點另一個可對調，點同一個則取消。</li>
+<li>選取後：✕ 刪除；打擊樂器另可用 ↻ 旋轉、兩指縮放。</li>
+</ul>
+<h2>儲存</h2>
+<p>排好後按「設為預設」，內容會存在這台裝置的瀏覽器。</p>
+<p style="color:#178a3f;font-weight:600">Tips：可將該季度的「樂團總編制」設為預設，再透過刪減功能調整每次團練會來的人數喔！</p>
+<form method="dialog" style="text-align:center"><button autofocus>開始使用</button></form>
+</dialog>
+<dialog id="ask" style="border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);text-align:center">
+<p style="color:var(--fg)">確定刪除此座位／樂器？</p>
+<button id="yes">是</button>　<button id="no">否</button>
+</dialog>
+<script>
+// 代號:[英文縮寫, 中文名稱, 顏色]
+const GROUPS=[
+['木管',{cm:['Cm.','首席','#ea3323'],pc:['Picc.','短笛','#e8962e'],f1:['Fl.1','長笛一部','#f2a13c'],f2:['Fl.2','長笛二部','#f7b256'],ob:['Ob.','雙簧管','#b8922f'],c1:['Cl.1','單簧管一部','#ea3323'],c2:['Cl.2','單簧管二部','#d92c1f'],c3:['Cl.3','單簧管三部','#f04a38'],bc:['B.Cl.','低音單簧管','#8f1a12'],bn:['Bsn.','低音管','#63100b']}],
+['薩克斯風',{ss:['S.Sax','高音薩克斯風','#3b86f7'],a1:['A.Sax.1','中音薩克斯風一部','#3170c4'],a2:['A.Sax.2','中音薩克斯風二部','#285697'],ts:['T.Sax.','次中音薩克斯風','#4fa33a'],bs:['B.Sax.','上低音薩克斯風','#3a7827']}],
+['銅管',{hn:['Hn.','法國號','#e6e24e'],t1:['Tp.1','小號一部','#8a1cf5'],t2:['Tp.2','小號二部','#9b3cf7'],t3:['Tp.3','小號三部','#7a12dc'],b1:['Tb.1','長號一部','#d92cf5'],b2:['Tb.2','長號二部','#e052f7'],b3:['Tb.3','長號三部','#c016dc'],eu:['Euph.','上低音號','#e5962f'],tu:['Tba.','低音號','#a0a838']}],
+['弦樂',{v1:['Vn.1','第一小提琴','#2a9d9a'],v2:['Vn.2','第二小提琴','#6cc9c0'],va:['Va.','中提琴','#8d7cc9'],vc:['Vc.','大提琴','#5b4a99'],db:['Cb.','低音提琴','#35286b']}],
+['打擊',{percs:['Percs.','打擊樂器','#e933c0'],timp:['Timp.','定音鼓','#a4222c'],bd:['B.D.','大鼓','#8c5a3c'],sd:['S.D.','小鼓','#e0525a'],cym:['Cym.','鈸','#f08a7e'],cym2:['Cr.Cym.','雙鈸','#f5b7a8'],gong:['Gong','鑼','#b9653f'],glk:['Glock.','鐵琴','#f06ad2'],xyl:['Xylo.','木琴','#e933c0'],mar:['Mar.','馬林巴琴','#d62bae'],vib:['Vib.','顫音琴','#f250cc'],bell:['Chimes','管鐘','#b92596'],dset:['D.Set','爵士鼓','#ff7ac8']}]];
+const INST=Object.assign({x:['','空位','#b8c0c7']},...GROUPS.map(g=>g[1]));
+const PERC=Object.keys(GROUPS[4][1]), MALLET=['glk','xyl','mar','vib','bell'];
+const ROWABLE=Object.keys(INST).filter(k=>k!=='x'&&(!PERC.includes(k)||MALLET.includes(k)));
+const full=k=>k==='x'?'空位':`${INST[k][0]}（${INST[k][1]}）`;
+const SHAPE={timp:[232,100,1],sd:[56,56,1],cym:[56,56,1],cym2:[100,56,1],bd:[46,82],glk:[72,44],xyl:[72,44],mar:[72,44],vib:[72,44],bell:[88,24],gong:[88,24],dset:[88,66]};
+const shape=t=>SHAPE[t]||[56,56];
+const ARCS=['cm 23,c1 39,c1 56,pc 74,f1 90,f1 106,ob 124,ob 141,ob 157',
+'c2 17,c2 31,f1 46,f1 60.5,ss 75,a1 90,a1 105,f2 119.5,f2 134,f2 149,f2 163',
+'c3 13,c3 26,c3 39,hn 52,hn 64,a2 77,a2 90,ts 103,ts 116,bs 128,bc 141,bn 154,bn 167',
+'hn 56,hn 67,hn 78.5,eu 113,eu 124,tu 146,tu 158,tu 169'];
+const LINE='t1 -358,t1 -268,t2 -179,t3 -89,b1 0,b2 90,b2 179,b2 269,b3 359';
+const $=id=>document.getElementById(id);
+const parse=r=>r.split(',').map(x=>{const [t,v]=x.split(' ');return {t:t==='perc'?'percs':t,v:+v}});
+let arcs,lines,free=[],tot={},brush=null,drag=null,G={},open={};
+const radius=i=>[160,255,350,455][i]??455+(i-3)*75, ZONE=230;
+// 第一排半徑小，方格跟著縮小
+const rowSize=(isArc,i)=>isArc&&i===0?.75:1;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const seats=()=>[...arcs.flat(),...lines.flat()];
+const placed=t=>seats().filter(p=>p.t===t).length+(PERC.includes(t)?0:free.filter(p=>p.t===t).length);
+const remain=t=>(tot[t]||0)-placed(t);
+
+let off={}, bin={}, delTap=false, note='', flip=false;
+// 註解放在圖的下方左側，翻轉時不跟著轉
+const noteLines=()=>note.trim()?note.split('\n').flatMap(l=>l.match(/.{1,52}/g)||['']):[];
+const noteHeight=()=>noteLines().length?noteLines().length*24+16:0;
+const noteSvg=()=>noteLines().map((l,i)=>`<text x="20" y="${G.H+22+i*24}" font-size="18" fill="var(--fg)">${l.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</text>`).join('');
+$('note').oninput=e=>{note=e.target.value;draw()};
+$('flip').onclick=()=>{flip=!flip;$('flip').setAttribute('aria-pressed',flip);draw()}; // off：已刪除、尚未排回的打擊樂器
+function remove(p){
+  const f=free.indexOf(p);if(f>=0){free.splice(f,1);if(PERC.includes(p.t))(bin[p.t]||(bin[p.t]=[])).push({x:p.x,y:p.y,s:p.s,r:p.r})}
+  [...arcs,...lines].forEach(r=>{const i=r.indexOf(p);if(i>=0)r.splice(i,1)});
+  if(PERC.includes(p.t))off[p.t]=(off[p.t]||0)+1; // 全部人數不變
+  sel=null;warn();update();
+}
+$('yes').onclick=()=>{$('ask').close();if(sel)remove(sel)};
+$('no').onclick=()=>$('ask').close();
+$('left').onclick=e=>{const k=e.target.dataset.back;if(k)restore(k)};
+// 沒有排進座位的打擊樂器，自動放在打擊區
+function sync(){
+  PERC.forEach(t=>{
+    off[t]=Math.max(0,Math.min(off[t]||0,(tot[t]||0)-placed(t)));
+    if(t==='timp'){ // 一組四顆，輸入幾組就有幾組
+      let have=free.filter(p=>p.t===t).length;
+      for(;have<(tot.timp||0)-off.timp;have++)free.push({t});
+      for(;have>(tot.timp||0)-off.timp;have--)free.splice(free.map(p=>p.t).lastIndexOf(t),1);
+      return;
+    }
+    const want=Math.max(0,remain(t)-off[t]);let have=free.filter(p=>p.t===t).length;
+    for(;have<want;have++)free.push({t});
+    for(;have>want;have--)free.splice(free.map(p=>p.t).lastIndexOf(t),1);
+  });
+}
+function geometry(){
+  const R=radius(Math.max(arcs.length,1)-1);
+  const W=Math.max(1020,2*R+110,...lines.map(l=>l.length*64+60));
+  const top=R+(lines.length?lines.length*75+30:50);
+  G={W,R,cx:W/2,cy:ZONE+30+top,H:ZONE+30+top+100};
+}
+const scale=p=>(PERC.includes(p.t)?p.s||1:1)*(p.f||1);
+const width=p=>shape(p.t)[0]*scale(p);
+const resize=(p,s)=>p.s=clamp(s,.5,2);
+let sel=null, lastTap={}, uid=0, guides='';
+// 對齊：中心的橫／縱座標夠接近其他打擊樂器（或舞台中線）就吸過去
+function snap(p,x,y){
+  const th=8/svg.getScreenCTM().a; // 螢幕上約 8px
+  const others=free.filter(q=>q!==p).map(q=>xy(q));
+  const nearest=(v,list)=>list.filter(t=>Math.abs(t[0]-v)<th).sort((a,b)=>Math.abs(a[0]-v)-Math.abs(b[0]-v))[0];
+  const sx=nearest(x,[...others.map(o=>[o[0],o[1]]),[G.cx,ZONE]]);
+  const sy=nearest(y,others.map(o=>[o[1],o[0]]));
+  if(sx)x=sx[0];
+  if(sy)y=sy[0];
+  p.x=x-G.cx;p.y=clamp(y,50,ZONE-30);
+  const [px,py]=xy(p);
+  const line=(x1,y1,x2,y2)=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#ff2bd6" stroke-dasharray="${6/svg.getScreenCTM().a} ${4/svg.getScreenCTM().a}" stroke-width="${1.5/svg.getScreenCTM().a}" pointer-events="none"/>`;
+  guides=(sx?line(px,Math.min(py,sx[1])-30,px,Math.max(py,sx[1])+30):'')+(sy?line(Math.min(px,sy[1])-30,py,Math.max(px,sy[1])+30,py):'');
+}
+const TIMP=[23,26,29,32]; // 由左到右：小到大
+// 外框半寬、半高（含縮放與旋轉）
+function box(p){
+  const [w,h]=shape(p.t), s=scale(p), a=(p.r||0)*Math.PI/180, c=Math.abs(Math.cos(a)), n=Math.abs(Math.sin(a));
+  return [(w*c+h*n)*s/2,(w*n+h*c)*s/2];
+}
+// 原位置沒被擋到就放回原處；否則找最近的空位
+function place(p){
+  const [w,h]=box(p), others=free.filter(q=>q!==p&&q.x!==undefined).map(q=>[...xy(q),...box(q)]);
+  const overlap=(x,y)=>others.reduce((sum,[ox,oy,ow,oh])=>sum+Math.max(0,w+ow+2-Math.abs(x-ox))*Math.max(0,h+oh+2-Math.abs(y-oy)),0);
+  const old=p.x!==undefined, px=old?G.cx+p.x:0, py=old?p.y:0;
+  if(old&&!overlap(px,py))return true;
+  let best=null;
+  const ys=[75,165];for(let y=50;y<=ZONE-30;y+=10)ys.push(y);
+  for(const y of ys)for(let x=w+14;x<=G.W-w-14;x+=10){
+    const o=overlap(x,y), d=old?Math.hypot(x-px,y-py):0, score=o*1e6+d;
+    if(!best||score<best.score)best={x,y,o,score};
+    if(!old&&!o){p.x=x-G.cx;p.y=y;return true}
+  }
+  p.x=best.x-G.cx;p.y=best.y;return !best.o;
+}
+function layoutFree(){
+  free.forEach(p=>{if(p.x===undefined)place(p)});
+}
+function restore(k){
+  let n=off[k]||0, full=false;off[k]=0;
+  while(n--){const p={t:k,...(bin[k]||[]).pop()};if(!place(p))full=true;free.push(p)}
+  warn(full?'打擊區已經放不下，有樂器重疊，請手動調整。':'');update();
+}
+function spread(row,isArc,i){
+  if(!row.length)return;
+  row.forEach(p=>p.f=rowSize(isArc,i));
+  const k=isArc?radius(i)*Math.PI/180:1, lo=isArc?3*k:35-G.cx, hi=isArc?177*k:G.cx-35;
+  const list=[...row].sort((a,b)=>a.v-b.v), gap=j=>(width(list[j])+width(list[j-1]))/2+2;
+  const u=list.map(p=>p.v*k);
+  u.forEach((v,j)=>u[j]=Math.max(v,j?u[j-1]+gap(j):lo));
+  for(let j=u.length-1;j>=0;j--)u[j]=Math.min(u[j],j<u.length-1?u[j+1]-gap(j+1):hi);
+  list.forEach((p,j)=>p.v=u[j]/k);
+}
+function even(row,isArc){
+  row.forEach((p,j)=>p.v=isArc?8+164*(j+.5)/row.length:(j-(row.length-1)/2)*Math.min(90,900/row.length));
+}
+function xy(p,isArc,i){
+  if(isArc){const r=radius(i),a=p.v*Math.PI/180;return [G.cx-r*Math.cos(a),G.cy-r*Math.sin(a)]}
+  if(isArc===false)return [G.cx+p.v,G.cy-(G.R+70+i*75)];
+  const m=width(p)/2+14;
+  return [clamp(G.cx+p.x,m,G.W-m),clamp(p.y,50,ZONE-30)];
+}
+const ink=h=>{const v=parseInt(h.slice(1),16);return (v>>16)*.3+(v>>8&255)*.59+(v&255)*.11>135?'#111':'#fff'};
+function seat(p,isArc,i,j){
+  p.f=rowSize(isArc,i);
+  const [x,y]=xy(p,isArc,i), color=p===sel?'#00f0ff':INST[p.t][2], [w,h,round]=shape(p.t), timp=p.t==='timp';
+  const line=p===sel?'stroke="#000" stroke-width="4"':'stroke="#222"';
+  const one=(dx,dy,r=w/2)=>round?`<circle cx="${dx}" cy="${dy}" r="${r}" fill="${color}" ${line}/>`:`<rect x="${-w/2}" y="${-h/2}" width="${w}" height="${h}" fill="${color}" ${line}/>`;
+  let left=-116;
+  // 兩端往上彎，開口朝後方鼓手，整組面向指揮
+  let body=timp?TIMP.map((r,k)=>{const dx=left+r,d=k-1.5;left+=2*r+4;return one(dx,14-d*d*14,r)}).join(''):p.t==='cym2'?one(-25,0,25)+one(25,0,25):one(0,0);
+  const text=`<text ${timp?'y="56"':''} font-size="${14/p.f}" fill="${timp?'var(--fg)':ink(color)}">${p.t==='x'?'':INST[p.t][0]}</text>`;
+  const rot=isArc?p.v-90:0;
+  const pr=PERC.includes(p.t)?p.r||0:0;
+  body=w===h&&!pr?`<g transform="rotate(${rot})">${body}</g>${text}`:`<g transform="rotate(${rot+pr})">${body}${text}</g>`;
+  return `<g class="seat" data-a="${isArc??''}" data-i="${i}" data-j="${j}" data-id="${p.id||(p.id=++uid)}" transform="translate(${x} ${y}) scale(${scale(p)})"><title>${INST[p.t][0]||'空位'}</title>${body}</g>`;
+}
+let rotating=null;
+// 選取的打擊樂器右上角顯示旋轉鈕
+function handle(){
+  if(!sel)return '';
+  let pos=free.includes(sel)?xy(sel):null;
+  arcs.forEach((r,i)=>{if(r.includes(sel))pos=xy(sel,true,i)});
+  lines.forEach((r,i)=>{if(r.includes(sel))pos=xy(sel,false,i)});
+  if(!pos)return '';
+  const [w,h]=shape(sel.t), s=scale(sel), k=1/($('stage').getScreenCTM?.()?.a||1);
+  const d=flip?-1:1;
+  const del=`<g class="del" transform="translate(${pos[0]-d*(w*s/2+8*k)} ${pos[1]-d*(h*s/2+8*k)}) scale(${k})" style="cursor:pointer"><title>刪除</title><circle r="16" fill="#d11" stroke="#fff" stroke-width="2"/><text font-size="20" fill="#fff" text-anchor="middle" dominant-baseline="central">✕</text></g>`;
+  return del+(PERC.includes(sel.t)?`<g class="rot" transform="translate(${pos[0]+d*(w*s/2+8*k)} ${pos[1]-d*(h*s/2+8*k)}) scale(${k})" style="cursor:grab" data-x="${pos[0]}" data-y="${pos[1]}"><title>旋轉</title><circle r="16" fill="#fff" stroke="#000" stroke-width="2"/><text font-size="22" fill="#000" text-anchor="middle" dominant-baseline="central">↻</text></g>`:'');
+}
+function draw(){
+  sync();geometry();layoutFree();
+  if(document.documentElement)document.documentElement.style.touchAction=sel&&PERC.includes(sel.t)?'pan-x pan-y':'';
+  const {W,H,cx,cy}=G;
+  $('stage').setAttribute('viewBox',`0 0 ${W} ${H+noteHeight()}`);
+  const path=d=>`<path d="${d}" fill="none" stroke="var(--mute)"/>`;
+  $('stage').innerHTML=`<g id="world"${flip?` transform="rotate(180 ${W/2} ${H/2})"`:''}><rect x="12" y="10" width="${W-24}" height="${ZONE}" rx="8" class="zone" fill="transparent" stroke="var(--fg)" stroke-width="2" stroke-dasharray="10 7"/><text x="26" y="32" font-size="17" fill="var(--fg)">打擊區</text>`
+   +arcs.map((_,i)=>{const r=radius(i);return path(`M${cx-r} ${cy}A${r} ${r} 0 0 1 ${cx+r} ${cy}`)}).join('')
+   +lines.map((_,i)=>path(`M30 ${cy-(G.R+70+i*75)}H${W-30}`)).join('')
+   +`<rect x="${cx-55}" y="${cy-45}" width="110" height="65" fill="#000" stroke="#fff" stroke-width="3"/><text x="${cx}" y="${cy-7}" text-anchor="middle" fill="#fff">Cond.</text>`
+   +arcs.map((r,i)=>r.map((p,j)=>seat(p,true,i,j)).join('')).join('')
+   +lines.map((r,i)=>r.map((p,j)=>seat(p,false,i,j)).join('')).join('')
+   +free.map((p,j)=>seat(p,undefined,0,j)).join('')+guides+handle()+'</g>'+noteSvg();
+}
+const dot=k=>`<i style="display:inline-block;width:11px;height:11px;margin-right:5px;background:${INST[k][2]}"></i>`;
+function panels(){
+  const left=ROWABLE.filter(k=>!PERC.includes(k)&&remain(k)>0), gone=PERC.filter(k=>off[k]>0);
+  $('left').innerHTML=left.length||gone.length?left.map(k=>`${dot(k)}還有 ${full(k)}：${remain(k)} 人尚未排好`).concat(gone.map(k=>`${dot(k)}還有 ${full(k)}：${off[k]} ${k==='timp'?'組':'個'}尚未排好 <button data-back="${k}">放回打擊區</button>`)).join('<br>'):'<b>所有樂器都排好了</b>';
+  [['na','ac',arcs,'半圓第','a'],['nl','lc',lines,'橫排第','l']].forEach(([n,box,rows,name,pre])=>{
+    $(n).value=rows.length;
+    $(box).innerHTML=rows.map((r,i)=>{
+      const key=pre+i, used=r.filter(p=>p.t!=='x').length;
+      const picks=Object.keys(INST).filter(k=>k!=='x').map(k=>{
+        if(k==='timp')return `<div class="pick"><input type="checkbox" aria-label="使用${full(k)}" data-k="timp" ${tot.timp?'checked':''}><span>${dot(k)}${full(k)}</span><small>打擊區</small><small>${tot.timp||0} 組</small></div>`;
+        const c=r.filter(p=>p.t===k).length, rest=Math.max(0,remain(k));
+        return `<div class="pick"><input type="checkbox" aria-label="使用${full(k)}" data-k="${k}" ${c?'checked':''}><span>${dot(k)}${full(k)}</span><small>剩 ${rest}</small><input type="number" min="0" max="30" value="${c}" aria-label="${full(k)}本排人數" data-k="${k}"></div>`;
+      }).join('');
+      return `<div class="row"><label>${name} ${i+1} 排位置數<input type="number" min="0" max="30" value="${r.length}" data-len data-i="${i}"></label><details data-key="${key}" data-i="${i}" ${open[key]?'open':''}><summary>這一排的樂器（已排 ${used} / ${r.length}）</summary><div class="picks">${picks}</div></details></div>`;
+    }).join('');
+  });
+  $('legend').innerHTML=['x',...ROWABLE.filter(k=>tot[k])].map(k=>`<button data-t="${k}" aria-pressed="${brush===k}">${dot(k)}${INST[k][0]||'空位'}</button>`).join('');
+  document.querySelectorAll('[data-n]').forEach(e=>e.value=tot[e.dataset.n]||0);
+}
+// 重畫面板時保留清單的捲動位置
+const update=()=>{
+  const tops={}, lists=()=>document.querySelectorAll('details[data-key]');
+  lists().forEach(d=>tops[d.dataset.key]=d.querySelector('.picks').scrollTop);
+  draw();panels();
+  lists().forEach(d=>d.querySelector('.picks').scrollTop=tops[d.dataset.key]||0);
+};
+// 勾選後讓剛才按的那一格停在原本的畫面位置
+['ac','lc'].forEach(box=>$(box).addEventListener('change',e=>{
+  const el=e.target, d=el.closest('details');if(!d)return;
+  const y=el.getBoundingClientRect().top, q=`details[data-key="${d.dataset.key}"] input[type="${el.type}"][data-k="${el.dataset.k}"]`;
+  setTimeout(()=>{const n=document.querySelector(q);if(n)scrollBy(0,n.getBoundingClientRect().top-y)});
+},true));
+const warn=m=>$('warn').textContent=m||'';
+const limit=e=>clamp(parseInt(e.value)||0,+e.min,+e.max);
+function swap(a,b){
+  const za=free.includes(a), zb=free.includes(b);
+  if(za&&zb)[a.x,a.y,b.x,b.y]=[b.x,b.y,a.x,a.y];
+  else if(a.t==='timp'||b.t==='timp')return warn('定音鼓整組只能在打擊區內移動或對調。');
+  else{[a.t,b.t]=[b.t,a.t];[a.s,b.s]=[b.s,a.s];[a.r,b.r]=[b.r,a.r];free=free.filter(p=>p.t!=='x')}
+  warn();
+}
+const KEY='orchestra-default';
+// 有存過預設就用存的，沒有就用舊圖
+function reset(){
+  let d;
+  try{d=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+  if(!d)return factory();
+  sel=null;off=d.off||{};bin=d.bin||{};note=d.note||'';flip=!!d.flip;$('note').value=note;$('flip').setAttribute('aria-pressed',flip);({arcs,lines,free,tot}=d);
+  if(!d.v){ // 舊的預設：琴移到打擊區，打擊樂器至少 1
+    if(arcs[3])arcs[3]=arcs[3].filter(p=>!MALLET.includes(p.t));
+    PERC.forEach(t=>tot[t]=Math.max(tot[t]||0,1));
+  }
+  warn();update();
+}
+function save(){
+  let msg='已設為預設';
+  try{localStorage.setItem(KEY,JSON.stringify({v:2,note,flip,off,bin,arcs,lines,free,tot},(k,v)=>k==='id'?undefined:v))}
+  catch(e){msg='無法儲存'}
+  $('save').textContent=msg;
+  setTimeout(()=>$('save').textContent='設為預設',2000);
+}
+function factory(){
+  sel=null;off={};bin={};arcs=ARCS.map(parse);lines=[parse(LINE)];free=[];tot=Object.fromEntries(PERC.map(t=>[t,1]));
+  seats().forEach(p=>tot[p.t]=(tot[p.t]||0)+1);
+  warn();update();
+}
+function rowsChange(rows,n,isArc){
+  while(rows.length<n){const r=Array.from({length:8},()=>({t:'x'}));even(r,isArc);rows.push(r)}
+  rows.length=n;warn();update();
+}
+$('na').onchange=e=>rowsChange(arcs,limit(e.target),true);
+$('nl').onchange=e=>rowsChange(lines,limit(e.target),false);
+[['ac',true],['lc',false]].forEach(([box,isArc])=>{
+  const rows=()=>isArc?arcs:lines;
+  $(box).addEventListener('toggle',e=>{if(e.target.dataset.key)open[e.target.dataset.key]=e.target.open},true);
+  $(box).onchange=e=>{
+    const el=e.target;warn();
+    if(el.hasAttribute('data-len')){
+      const row=rows()[el.dataset.i], n=limit(el);
+      if(n>row.length){while(row.length<n)row.push({t:'x'});even(row,isArc)}
+      while(row.length>n){const k=row.map(p=>p.t).lastIndexOf('x');row.splice(k<0?row.length-1:k,1)}
+    }else{
+      const row=rows()[el.closest('details').dataset.i], k=el.dataset.k;
+      if(k==='timp'){tot.timp=el.checked?Math.max(1,tot.timp||0):0;if(el.checked)restore('timp');else{off.timp=0;update()}return}
+      const c=row.filter(p=>p.t===k).length, empty=row.filter(p=>p.t==='x');
+      const want=el.type==='checkbox'?(el.checked?c+Math.max(1,remain(k)):0):clamp(parseInt(el.value)||0,0,30);
+      if(want>c){
+        empty.slice(0,want-c).forEach(p=>p.t=k);
+        if(want-c>empty.length)warn(`這一排空位不夠，有 ${want-c-empty.length} 位${full(k)}沒排進這一排。`);
+        tot[k]=Math.max(tot[k]||0,placed(k)); // 超過全部人數時，上面的人數一起增加
+      }else row.filter(p=>p.t===k).slice(want).forEach(p=>p.t='x');
+    }
+    update();
+  };
+});
+$('tot').innerHTML=GROUPS.map(([title,list])=>`<details><summary><b>${title}</b></summary>${Object.keys(list).map(k=>`<label><span>${dot(k)}${full(k)}${k==='timp'?'　組（每組 4 顆）':''}</span><input type="number" min="0" max="${k==='timp'?4:30}" data-n="${k}"></label>`).join('')}</details>`).join('');
+$('tot').onchange=e=>{
+  const t=e.target.dataset.n;tot[t]=limit(e.target);warn();
+  // 人數減少時，多出來的座位變回空位
+  if(t!=='timp')while(placed(t)>tot[t]){const f=free.findIndex(p=>p.t===t);if(!PERC.includes(t)&&f>=0)free.splice(f,1);else seats().filter(p=>p.t===t).pop().t='x'}
+  update();
+};
+$('legend').onclick=e=>{const b=e.target.closest('button');if(!b)return;brush=brush===b.dataset.t?null:b.dataset.t;panels()};
+$('clear').onclick=()=>{sel=null;off={};free=free.filter(p=>PERC.includes(p.t));seats().forEach(p=>p.t='x');warn();update()};
+$('reset').onclick=reset;
+$('save').onclick=save;
+$('factory').onclick=factory;
+const svg=$('stage');
+function point(e){const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(($('world')||svg).getScreenCTM().inverse());return [p.x,p.y]}
+const touches=new Map();
+let pinch=null;
+const spreadOf=()=>{const [a,b]=[...touches.values()];return Math.hypot(a[0]-b[0],a[1]-b[1])||1};
+function hit(e){
+  const g=e.target.closest('.seat');if(!g)return null;
+  const {a,i,j}=g.dataset, isArc=a===''?undefined:a==='true';
+  const row=isArc===undefined?free:(isArc?arcs:lines)[i];
+  return {p:row[j],row,isArc,i:+i,x:e.clientX,y:e.clientY,moved:false};
+}
+svg.onpointerdown=e=>{
+  if(!e.isPrimary)return;
+  delTap=!!e.target.closest('.del');
+  if(delTap){drag=null;return}
+  const h=e.target.closest('.rot');
+  if(h){
+    const [x,y]=point(e), cx=+h.dataset.x, cy=+h.dataset.y;
+    rotating={p:sel,cx,cy,a0:Math.atan2(y-cy,x-cx),r0:sel.r||0};
+    drag=null;svg.setPointerCapture(e.pointerId);return;
+  }
+  drag=hit(e);
+  if(drag)svg.setPointerCapture(e.pointerId);
+};
+// 兩指縮放：選取打擊樂器後，在畫面任何位置都可以
+const isPerc=p=>p&&PERC.includes(p.t);
+addEventListener('pointerdown',e=>{
+  if(e.isPrimary){touches.clear();pinch=null}
+  touches.set(e.pointerId,[e.clientX,e.clientY]);
+  if(touches.size!==2)return;
+  const p=[sel,drag&&drag.p,(hit(e)||{}).p].find(isPerc);
+  if(p){pinch={p,d0:spreadOf(),s0:p.s||1};drag=null;lastTap={};guides=''}
+});
+addEventListener('pointermove',e=>{
+  if(!touches.has(e.pointerId))return;
+  touches.set(e.pointerId,[e.clientX,e.clientY]);
+  if(!pinch||touches.size<2)return;
+  resize(pinch.p,pinch.s0*spreadOf()/pinch.d0);
+  // 縮放中只改大小、不重畫，手勢才不會中斷
+  const g=svg.querySelector(`[data-id="${pinch.p.id}"]`);
+  if(g)g.setAttribute('transform',g.getAttribute('transform').replace(/scale\([^)]*\)/,`scale(${scale(pinch.p)})`));
+});
+const endPinch=e=>{
+  touches.delete(e.pointerId);
+  if(!pinch||touches.size>1)return;
+  const p=pinch.p;pinch=null;
+  arcs.forEach((r,i)=>{if(r.includes(p))spread(r,true,i)});
+  lines.forEach((r,i)=>{if(r.includes(p))spread(r,false,i)});
+  update();
+};
+addEventListener('pointerup',endPinch);
+addEventListener('pointercancel',endPinch);
+['touchstart','touchmove'].forEach(type=>document.addEventListener(type,e=>{
+  if(e.touches.length>1&&(pinch||isPerc(sel))&&e.cancelable)e.preventDefault();
+},{passive:false}));
+// 電腦：觸控板兩指縮放或滑鼠滾輪
+// 手機：手指按在座位或打擊區時，不讓頁面跟著捲動
+svg.addEventListener('touchstart',e=>{
+  if(drag||pinch||e.target.closest('.seat,.zone,.rot,.del'))e.preventDefault();
+},{passive:false});
+svg.addEventListener('wheel',e=>{
+  const h=hit(e);if(!h||!PERC.includes(h.p.t))return;
+  e.preventDefault();
+  resize(h.p,(h.p.s||1)*Math.exp(-e.deltaY*(e.ctrlKey?.01:.002)));
+  if(h.isArc!==undefined)spread(h.row,h.isArc,h.i);
+  draw();
+},{passive:false});
+svg.onpointermove=e=>{
+  if(rotating){
+    if(!e.isPrimary||pinch)return;
+    const [x,y]=point(e), {p,cx,cy,a0,r0}=rotating;
+    let r=r0+(Math.atan2(y-cy,x-cx)-a0)*180/Math.PI;
+    const q=Math.round(r/45)*45; // 接近 45 度的倍數時吸附
+    if(Math.abs(r-q)<5)r=q;
+    p.r=((r%360)+360)%360;draw();return;
+  }
+  if(!e.isPrimary||!drag||(false)||(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5))return;
+  drag.moved=true;
+  const [x,y]=point(e), {p,isArc}=drag;
+  if(isArc===undefined)snap(p,x,y);
+  else if(isArc)p.v=y>G.cy?(x<G.cx?3:177):clamp(Math.atan2(G.cy-y,G.cx-x)*180/Math.PI,3,177);
+  else p.v=clamp(x-G.cx,35-G.cx,G.cx-35);
+  draw();
+};
+svg.onpointerup=svg.onpointercancel=e=>{
+  if(delTap){delTap=false;if(e.type==='pointerup')setTimeout(()=>$('ask').showModal(),300);return}
+  if(rotating){if(e.isPrimary){rotating=null;draw()}return}
+  if(!e.isPrimary||!drag)return;
+  const {p,moved,isArc}=drag;
+  if(moved){if(isArc!==undefined)spread(drag.row,isArc,drag.i)}
+  else if(brush){
+    if(isArc!==undefined){
+      if(brush==='x'||p.t===brush||remain(brush)>0){p.t=brush;warn()}
+      else warn(`${full(brush)}已經沒有剩餘人數。`);
+    }
+  }else{
+    const now=Date.now();
+    if(sel){if(sel!==p)swap(sel,p);sel=null;lastTap={}}
+    else if(lastTap.p===p&&now-lastTap.time<400){sel=p;lastTap={}}
+    else lastTap={p,time:now};
+  }
+  guides='';drag=null;moved&&isArc===undefined?draw():update();
+};
+reset();
+$('hi').showModal();
+</script>
+</body>
+</html>
